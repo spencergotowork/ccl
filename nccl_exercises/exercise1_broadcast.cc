@@ -9,9 +9,10 @@
  * 3. 其他 GPU 初始化数据为 0
  * 4. 广播后所有 GPU 应该有相同的数据
  *
- * 提示：
- * - 使用 ncclBroadcast() API
- * - 语法：ncclBroadcast(sendbuff, recvbuff, count, datatype, root, comm, stream)
+ * 学习目标：
+ * - 理解 Broadcast 操作的含义
+ * - 学习 ncclBroadcast API 的使用
+ * - 掌握 ncclGroupStart/End 的用法
  *
  ************************************************************************/
 
@@ -20,7 +21,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// 错误检查宏
 #define NCCLCHECK(cmd) do {                         \
   ncclResult_t res = cmd;                           \
   if (res != ncclSuccess) {                         \
@@ -43,16 +43,15 @@
 
 int main(int argc, char* argv[]) {
     int num_gpus = 0;
-    const int SIZE = 1024;  // 数据大小
-    const int ROOT = 0;     // 广播源
+    const int SIZE = 1024;
+    const int ROOT = 0;
 
     // ========================================================================
     // TODO 1: 获取 GPU 数量
     // ========================================================================
-    // 提示: 使用 cudaGetDeviceCount()
+    // 提示: 使用 cudaGetDeviceCount(&num_gpus)
 
-    // 你的代码：
-    CUDACHECK(cudaGetDeviceCount(&num_gpus));
+    // *** 在这里写你的代码 ***
 
 
     if (num_gpus < 2) {
@@ -66,25 +65,22 @@ int main(int argc, char* argv[]) {
     // TODO 2: 分配必要的数组
     // ========================================================================
     // 需要分配：通信器数组、流数组、数据缓冲区指针数组
+    // 提示：
+    //   ncclComm_t *comms = ...
+    //   cudaStream_t *streams = ...
+    //   float **data = ...
 
-    // 你的代码：
-    ncclComm_t *comms = NULL;
-    cudaStream_t *streams = NULL;
-    float **data = NULL;
+    // *** 在这里写你的代码 ***
 
-    // TODO: 分配内存
-    comms = (ncclComm_t*)malloc(num_gpus * sizeof(ncclComm_t));
-    streams = (cudaStream_t*)malloc(num_gpus * sizeof(cudaStream_t));
-    data = (float**)malloc(num_gpus * sizeof(float*));
+
 
 
     // ========================================================================
     // TODO 3: 初始化 NCCL 通信器
     // ========================================================================
-    // 提示: 使用 ncclCommInitAll()
+    // 提示: 使用 ncclCommInitAll(comms, num_gpus, NULL)
 
-    // 你的代码：
-    NCCLCHECK(ncclCommInitAll(comms, num_gpus, NULL));
+    // *** 在这里写你的代码 ***
 
 
     printf("NCCL 通信器初始化完成\n");
@@ -97,13 +93,15 @@ int main(int argc, char* argv[]) {
         CUDACHECK(cudaSetDevice(i));
 
         // TODO: 创建 CUDA 流
-        // 你的代码：
-        CUDACHECK(cudaStreamCreate(&streams[i]));
+        // 提示: cudaStreamCreate(&streams[i])
+
+        // *** 在这里写你的代码 ***
 
 
         // TODO: 分配 GPU 内存
-        // 你的代码：
-        CUDACHECK(cudaMalloc(&data[i], SIZE * sizeof(float)));
+        // 提示: cudaMalloc(&data[i], SIZE * sizeof(float))
+
+        // *** 在这里写你的代码 ***
 
 
         // 初始化数据
@@ -125,26 +123,29 @@ int main(int argc, char* argv[]) {
     }
 
     // ========================================================================
-    // TODO 5: 执行 Broadcast 操作
+    // TODO 5: 执行 Broadcast 操作（这是核心部分！）
     // ========================================================================
     // 提示:
-    // 1. 使用 ncclGroupStart/End 包裹操作
+    // 1. 使用 ncclGroupStart() 开始组操作
     // 2. 对每个 GPU 调用 ncclBroadcast
-    // 3. sendbuff 和 recvbuff 可以是同一个缓冲区
+    // 3. API: ncclBroadcast(sendbuff, recvbuff, count, datatype, root, comm, stream)
+    //    - sendbuff 和 recvbuff 可以是同一个缓冲区
+    //    - count: SIZE
+    //    - datatype: ncclFloat
+    //    - root: ROOT (0)
+    // 4. 使用 ncclGroupEnd() 结束组操作
 
     printf("\n开始 Broadcast 操作...\n");
 
-    // 你的代码：
-    NCCLCHECK(ncclGroupStart());
+    // *** 在这里写你的代码 ***
+    // ncclGroupStart();
+    // for (int i = 0; i < num_gpus; i++) {
+    //     // 调用 ncclBroadcast
+    // }
+    // ncclGroupEnd();
 
-    for (int i = 0; i < num_gpus; i++) {
-        // TODO: 调用 ncclBroadcast
-        // ncclBroadcast(sendbuff, recvbuff, count, datatype, root, comm, stream)
-        NCCLCHECK(ncclBroadcast(data[i], data[i], SIZE, ncclFloat, ROOT,
-                               comms[i], streams[i]));
-    }
 
-    NCCLCHECK(ncclGroupEnd());
+
 
 
     // 同步所有流
@@ -156,10 +157,8 @@ int main(int argc, char* argv[]) {
     printf("Broadcast 操作完成\n\n");
 
     // ========================================================================
-    // TODO 6: 验证结果
+    // 验证结果（这部分已经写好）
     // ========================================================================
-    // 检查所有 GPU 的数据是否与 GPU 0 相同
-
     printf("验证结果:\n");
     bool success = true;
 
@@ -169,7 +168,6 @@ int main(int argc, char* argv[]) {
         CUDACHECK(cudaMemcpy(h_data, data[i], SIZE * sizeof(float),
                             cudaMemcpyDeviceToHost));
 
-        // 检查前10个元素
         bool gpu_ok = true;
         for (int j = 0; j < 10; j++) {
             float expected = (float)(j + 1);
@@ -191,30 +189,28 @@ int main(int argc, char* argv[]) {
     }
 
     // ========================================================================
-    // TODO 7: 清理资源
+    // TODO 6: 清理资源
     // ========================================================================
+    // 提示：
+    // 1. 销毁通信器: ncclCommDestroy(comms[i])
+    // 2. 释放 GPU 内存: cudaFree(data[i])
+    // 3. 销毁流: cudaStreamDestroy(streams[i])
+    // 4. 释放主机内存: free(...)
 
-    // 销毁通信器
-    for (int i = 0; i < num_gpus; i++) {
-        NCCLCHECK(ncclCommDestroy(comms[i]));
-    }
+    // *** 在这里写你的代码 ***
+    // for (int i = 0; i < num_gpus; i++) {
+    //     ...
+    // }
 
-    // 释放 GPU 内存和流
-    for (int i = 0; i < num_gpus; i++) {
-        CUDACHECK(cudaSetDevice(i));
-        CUDACHECK(cudaFree(data[i]));
-        CUDACHECK(cudaStreamDestroy(streams[i]));
-    }
 
-    // 释放主机内存
-    free(comms);
-    free(streams);
-    free(data);
+
+
+
+
 
     // ========================================================================
     // 输出结果
     // ========================================================================
-
     printf("\n");
     printf("=============================================================\n");
     if (success) {

@@ -4,21 +4,22 @@
  * 任务：使用 Send/Recv 实现一个环形 AllGather 操作
  *
  * 要求：
- * 1. 不使用 ncclAllGather()，只使用 ncclSend/Recv
+ * 1. 不使用 ncclAllGather()，只使用 ncclSend 和 ncclRecv
  * 2. 每个 GPU 初始有不同的数据（GPU i 的数据为 i）
  * 3. 最终每个 GPU 收集到所有 GPU 的数据
  *
- * 算法思路（环形 AllGather）：
- *   轮次 0: 每个 GPU 有自己的数据块
- *   轮次 1: GPU i 将自己的数据发送给 GPU (i+1)，从 GPU (i-1) 接收
- *   轮次 2: GPU i 将接收到的数据继续转发给 GPU (i+1)
- *   ...
- *   轮次 N-1: 完成所有数据收集
+ * 学习目标：
+ * - 理解如何用点对点通信实现集合操作
+ * - 掌握环形通信拓扑
+ * - 学习复杂的索引计算
  *
- * 提示：
- * - 需要 (N-1) 轮通信
- * - 每轮中，每个 GPU 同时进行 Send 和 Recv
- * - 使用 ncclGroupStart/End 避免死锁
+ * 算法提示：
+ *   在环形拓扑中：GPU 0 -> GPU 1 -> GPU 2 -> ... -> GPU N-1 -> GPU 0
+ *   需要 (N-1) 轮通信：
+ *     轮次 0: 每个 GPU 将自己的数据发送给下一个
+ *     轮次 1: 每个 GPU 将收到的数据继续转发
+ *     ...
+ *     轮次 N-1: 完成
  *
  ************************************************************************/
 
@@ -55,14 +56,15 @@ int main(int argc, char* argv[]) {
     // TODO 1: 获取 GPU 数量
     // ========================================================================
 
-    CUDACHECK(cudaGetDeviceCount(&num_gpus));
+    // *** 在这里写你的代码 ***
+
 
     if (num_gpus < 2) {
         printf("此练习需要至少 2 个 GPU，当前只有 %d 个\n", num_gpus);
         return EXIT_FAILURE;
     }
 
-    int total_size = CHUNK_SIZE * num_gpus;  // 最终每个 GPU 的总数据大小
+    int total_size = CHUNK_SIZE * num_gpus;
 
     printf("使用 %d 个 GPU 进行环形 AllGather 练习\n", num_gpus);
     printf("每个 GPU 初始数据块大小: %d，最终大小: %d\n", CHUNK_SIZE, total_size);
@@ -71,19 +73,18 @@ int main(int argc, char* argv[]) {
     // TODO 2: 分配必要的数组
     // ========================================================================
 
-    ncclComm_t *comms = NULL;
-    cudaStream_t *streams = NULL;
-    float **data = NULL;  // 数据缓冲区（用于存储所有收集的数据）
+    // *** 在这里写你的代码 ***
 
-    comms = (ncclComm_t*)malloc(num_gpus * sizeof(ncclComm_t));
-    streams = (cudaStream_t*)malloc(num_gpus * sizeof(cudaStream_t));
-    data = (float**)malloc(num_gpus * sizeof(float*));
+
+
 
     // ========================================================================
     // TODO 3: 初始化 NCCL 通信器
     // ========================================================================
 
-    NCCLCHECK(ncclCommInitAll(comms, num_gpus, NULL));
+    // *** 在这里写你的代码 ***
+
+
     printf("NCCL 通信器初始化完成\n");
 
     // ========================================================================
@@ -92,19 +93,22 @@ int main(int argc, char* argv[]) {
 
     for (int i = 0; i < num_gpus; i++) {
         CUDACHECK(cudaSetDevice(i));
-        CUDACHECK(cudaStreamCreate(&streams[i]));
 
-        // 分配足够存储所有数据的缓冲区
-        CUDACHECK(cudaMalloc(&data[i], total_size * sizeof(float)));
+        // TODO: 创建流
+        // *** 在这里写你的代码 ***
 
-        // 初始化数据：
-        // GPU i 的第 i 个数据块设置为 i，其余为 0
+
+        // TODO: 分配数据缓冲区（大小：total_size）
+        // *** 在这里写你的代码 ***
+
+
+        // 初始化数据：GPU i 的第 i 个数据块设置为 i，其余为 -1
         float *h_data = (float*)malloc(total_size * sizeof(float));
         for (int j = 0; j < total_size; j++) {
             if (j >= i * CHUNK_SIZE && j < (i + 1) * CHUNK_SIZE) {
-                h_data[j] = (float)i;  // GPU i 的数据块
+                h_data[j] = (float)i;
             } else {
-                h_data[j] = -1.0f;  // 其他位置初始化为 -1
+                h_data[j] = -1.0f;
             }
         }
         CUDACHECK(cudaMemcpy(data[i], h_data, total_size * sizeof(float),
@@ -116,66 +120,77 @@ int main(int argc, char* argv[]) {
     }
 
     // ========================================================================
-    // TODO 5: 实现环形 AllGather 算法
+    // TODO 5: 实现环形 AllGather 算法（核心挑战！）
     // ========================================================================
-    // 算法说明：
-    // - 总共需要 (num_gpus - 1) 轮通信
-    // - 在第 step 轮：
-    //   * GPU i 发送它在第 send_idx 位置的数据块给 GPU (i+1)
-    //   * GPU i 从 GPU (i-1) 接收数据到第 recv_idx 位置
-    //   * send_idx = (i - step + num_gpus) % num_gpus
-    //   * recv_idx = (i - step - 1 + num_gpus) % num_gpus
+    //
+    // 算法详解：
+    //
+    // 环形拓扑：GPU 0 -> GPU 1 -> GPU 2 -> ... -> GPU (N-1) -> GPU 0
+    //
+    // 需要进行 (num_gpus - 1) 轮通信
+    //
+    // 在第 step 轮（step = 0 到 num_gpus-2）：
+    //   - 每个 GPU i 需要：
+    //     1. 计算要发送的数据块索引
+    //     2. 计算要接收的数据块索引
+    //     3. 计算发送目标 peer 和接收源 peer
+    //     4. 同时执行 Send 和 Recv
+    //
+    // 索引计算公式（这是难点！）：
+    //   send_chunk_idx = (i - step + num_gpus) % num_gpus
+    //   recv_chunk_idx = (i - step - 1 + num_gpus) % num_gpus
+    //   send_peer = (i + 1) % num_gpus
+    //   recv_peer = (i - 1 + num_gpus) % num_gpus
+    //
+    // API 提示：
+    //   ncclSend(buffer_pointer, count, datatype, peer, comm, stream)
+    //   ncclRecv(buffer_pointer, count, datatype, peer, comm, stream)
+    //
+    // 重要提示：
+    //   - 必须使用 ncclGroupStart/End 包裹 Send 和 Recv
+    //   - 每轮结束后要同步所有流
+    //   - buffer_pointer = data[i] + chunk_idx * CHUNK_SIZE
+    //   - count = CHUNK_SIZE
 
     printf("\n开始环形 AllGather 操作...\n");
 
-    // 你的代码：
-    for (int step = 0; step < num_gpus - 1; step++) {
-        printf("  轮次 %d/%d\n", step + 1, num_gpus - 1);
+    // *** 在这里写你的代码 ***
+    // for (int step = 0; step < num_gpus - 1; step++) {
+    //     printf("  轮次 %d/%d\n", step + 1, num_gpus - 1);
+    //
+    //     ncclGroupStart();
+    //     for (int i = 0; i < num_gpus; i++) {
+    //         // 计算索引
+    //         int send_chunk = ...
+    //         int recv_chunk = ...
+    //         int send_peer = ...
+    //         int recv_peer = ...
+    //
+    //         // 发送和接收
+    //         ncclSend(...);
+    //         ncclRecv(...);
+    //     }
+    //     ncclGroupEnd();
+    //
+    //     // 同步
+    //     ...
+    // }
 
-        NCCLCHECK(ncclGroupStart());
 
-        for (int i = 0; i < num_gpus; i++) {
-            // 计算发送和接收的数据块索引
-            int send_chunk = (i - step + num_gpus) % num_gpus;
-            int recv_chunk = (i - step - 1 + num_gpus) % num_gpus;
 
-            // 计算发送和接收的 GPU
-            int send_peer = (i + 1) % num_gpus;
-            int recv_peer = (i - 1 + num_gpus) % num_gpus;
 
-            // TODO: 实现 Send 和 Recv
-            // 提示：
-            // - Send: data[i] + send_chunk * CHUNK_SIZE
-            // - Recv: data[i] + recv_chunk * CHUNK_SIZE
-            // - count: CHUNK_SIZE
 
-            // 你的代码：
-            NCCLCHECK(ncclSend(data[i] + send_chunk * CHUNK_SIZE,
-                              CHUNK_SIZE, ncclFloat, send_peer,
-                              comms[i], streams[i]));
 
-            NCCLCHECK(ncclRecv(data[i] + recv_chunk * CHUNK_SIZE,
-                              CHUNK_SIZE, ncclFloat, recv_peer,
-                              comms[i], streams[i]));
-        }
 
-        NCCLCHECK(ncclGroupEnd());
 
-        // 同步此轮操作
-        for (int i = 0; i < num_gpus; i++) {
-            CUDACHECK(cudaSetDevice(i));
-            CUDACHECK(cudaStreamSynchronize(streams[i]));
-        }
-    }
+
+
 
     printf("环形 AllGather 操作完成\n\n");
 
     // ========================================================================
-    // TODO 6: 验证结果
+    // 验证结果
     // ========================================================================
-    // 每个 GPU 应该有完整的数据：
-    // [0, 0, ..., 1, 1, ..., 2, 2, ..., N-1, N-1, ...]
-
     printf("验证结果:\n");
     bool success = true;
 
@@ -212,33 +227,23 @@ int main(int argc, char* argv[]) {
     }
 
     // ========================================================================
-    // TODO 7: 清理资源
+    // TODO 6: 清理资源
     // ========================================================================
 
-    for (int i = 0; i < num_gpus; i++) {
-        NCCLCHECK(ncclCommDestroy(comms[i]));
-    }
+    // *** 在这里写你的代码 ***
 
-    for (int i = 0; i < num_gpus; i++) {
-        CUDACHECK(cudaSetDevice(i));
-        CUDACHECK(cudaFree(data[i]));
-        CUDACHECK(cudaStreamDestroy(streams[i]));
-    }
 
-    free(comms);
-    free(streams);
-    free(data);
 
-    // ========================================================================
-    // 输出结果
-    // ========================================================================
+
 
     printf("\n");
     printf("=============================================================\n");
     if (success) {
         printf("✅ 练习3 通过！成功使用 Send/Recv 实现了环形 AllGather。\n");
+        printf("恭喜！这是最有挑战性的练习。\n");
     } else {
-        printf("❌ 练习3 失败！请检查你的代码。\n");
+        printf("❌ 练习3 失败！\n");
+        printf("提示：仔细检查索引计算和通信轮数\n");
     }
     printf("=============================================================\n");
 

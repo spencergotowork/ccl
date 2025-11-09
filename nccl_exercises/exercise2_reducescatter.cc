@@ -4,22 +4,15 @@
  * 任务：实现一个 ReduceScatter 操作，将所有 GPU 的数据求和后分散到各个 GPU
  *
  * 要求：
- * 1. 使用 4 个 GPU（或可用 GPU 数量）
+ * 1. 使用所有可用 GPU
  * 2. 每个 GPU 有 1024 个浮点数
  * 3. GPU i 初始化数据为值 i
  * 4. ReduceScatter 后，每个 GPU 应该得到 1/N 的总和结果
  *
- * 通信模式：
- *   GPU 0: [0,0,0,...] (1024个) ─┐
- *   GPU 1: [1,1,1,...] (1024个) ─┼─→ ReduceScatter ─→ GPU 0: [0,0,...] (256个)
- *   GPU 2: [2,2,2,...] (1024个) ─┤                    GPU 1: [6,6,...] (256个)
- *   GPU 3: [3,3,3,...] (1024个) ─┘                    GPU 2: [6,6,...] (256个)
- *                                                      GPU 3: [6,6,...] (256个)
- *
- * 提示：
- * - 使用 ncclReduceScatter() API
- * - 每个 GPU 接收的数据量是总数据的 1/N
- * - recvcount = sendcount / num_gpus
+ * 学习目标：
+ * - 理解 ReduceScatter 操作：先归约再分散
+ * - 学习如何计算 recvcount
+ * - 掌握归约操作的验证方法
  *
  ************************************************************************/
 
@@ -50,14 +43,13 @@
 
 int main(int argc, char* argv[]) {
     int num_gpus = 0;
-    const int TOTAL_SIZE = 1024;  // 每个 GPU 的总数据大小
+    const int TOTAL_SIZE = 1024;
 
     // ========================================================================
     // TODO 1: 获取 GPU 数量并检查
     // ========================================================================
 
-    // 你的代码：
-    CUDACHECK(cudaGetDeviceCount(&num_gpus));
+    // *** 在这里写你的代码 ***
 
 
     if (num_gpus < 2) {
@@ -65,13 +57,12 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    // 确保 TOTAL_SIZE 能被 num_gpus 整除
     if (TOTAL_SIZE % num_gpus != 0) {
         printf("错误：数据大小 %d 不能被 GPU 数量 %d 整除\n", TOTAL_SIZE, num_gpus);
         return EXIT_FAILURE;
     }
 
-    int recv_count = TOTAL_SIZE / num_gpus;  // 每个 GPU 接收的数据量
+    int recv_count = TOTAL_SIZE / num_gpus;
 
     printf("使用 %d 个 GPU 进行 ReduceScatter 练习\n", num_gpus);
     printf("每个 GPU 发送 %d 个元素，接收 %d 个元素\n", TOTAL_SIZE, recv_count);
@@ -79,25 +70,20 @@ int main(int argc, char* argv[]) {
     // ========================================================================
     // TODO 2: 分配必要的数组
     // ========================================================================
+    // 需要：comms, streams, sendbuff, recvbuff
+    // 注意：sendbuff 大小为 TOTAL_SIZE，recvbuff 大小为 recv_count
 
-    ncclComm_t *comms = NULL;
-    cudaStream_t *streams = NULL;
-    float **sendbuff = NULL;  // 发送缓冲区
-    float **recvbuff = NULL;  // 接收缓冲区
+    // *** 在这里写你的代码 ***
 
-    // 你的代码：
-    comms = (ncclComm_t*)malloc(num_gpus * sizeof(ncclComm_t));
-    streams = (cudaStream_t*)malloc(num_gpus * sizeof(cudaStream_t));
-    sendbuff = (float**)malloc(num_gpus * sizeof(float*));
-    recvbuff = (float**)malloc(num_gpus * sizeof(float*));
+
+
 
 
     // ========================================================================
     // TODO 3: 初始化 NCCL 通信器
     // ========================================================================
 
-    // 你的代码：
-    NCCLCHECK(ncclCommInitAll(comms, num_gpus, NULL));
+    // *** 在这里写你的代码 ***
 
 
     printf("NCCL 通信器初始化完成\n");
@@ -109,15 +95,16 @@ int main(int argc, char* argv[]) {
     for (int i = 0; i < num_gpus; i++) {
         CUDACHECK(cudaSetDevice(i));
 
-        // 创建流
-        CUDACHECK(cudaStreamCreate(&streams[i]));
+        // TODO: 创建流
+        // *** 在这里写你的代码 ***
 
-        // TODO: 分配发送和接收缓冲区
-        // 提示：sendbuff 大小为 TOTAL_SIZE，recvbuff 大小为 recv_count
 
-        // 你的代码：
-        CUDACHECK(cudaMalloc(&sendbuff[i], TOTAL_SIZE * sizeof(float)));
-        CUDACHECK(cudaMalloc(&recvbuff[i], recv_count * sizeof(float)));
+        // TODO: 分配发送缓冲区（大小：TOTAL_SIZE）
+        // *** 在这里写你的代码 ***
+
+
+        // TODO: 分配接收缓冲区（大小：recv_count）
+        // *** 在这里写你的代码 ***
 
 
         // 初始化发送缓冲区：GPU i 的数据全部为 i
@@ -131,29 +118,35 @@ int main(int argc, char* argv[]) {
 
         printf("GPU %d 初始化：发送缓冲区全部为 %.1f\n", i, (float)i);
 
-        // 初始化接收缓冲区为 -1（用于验证）
+        // 初始化接收缓冲区为 -1
         CUDACHECK(cudaMemset(recvbuff[i], 0xFF, recv_count * sizeof(float)));
     }
 
     // ========================================================================
-    // TODO 5: 执行 ReduceScatter 操作
+    // TODO 5: 执行 ReduceScatter 操作（核心部分！）
     // ========================================================================
-    // 提示：
-    // ncclReduceScatter(sendbuff, recvbuff, recvcount, datatype, op, comm, stream)
-    // 注意：recvcount 是每个 GPU 接收的元素数量，不是总数量
+    // 提示:
+    // API: ncclReduceScatter(sendbuff, recvbuff, recvcount, datatype, op, comm, stream)
+    //
+    // 参数说明：
+    // - sendbuff: 发送缓冲区（大小 TOTAL_SIZE）
+    // - recvbuff: 接收缓冲区（大小 recv_count）
+    // - recvcount: 每个 GPU 接收的元素数量（注意不是总数！）
+    // - datatype: ncclFloat
+    // - op: ncclSum（求和操作）
+    //
+    // ReduceScatter 会：
+    // 1. 将所有 GPU 的数据按位置求和
+    // 2. 将结果分成 N 份
+    // 3. 每个 GPU 得到其中一份
 
     printf("\n开始 ReduceScatter 操作...\n");
 
-    // 你的代码：
-    NCCLCHECK(ncclGroupStart());
+    // *** 在这里写你的代码 ***
 
-    for (int i = 0; i < num_gpus; i++) {
-        // TODO: 调用 ncclReduceScatter
-        NCCLCHECK(ncclReduceScatter(sendbuff[i], recvbuff[i], recv_count,
-                                   ncclFloat, ncclSum, comms[i], streams[i]));
-    }
 
-    NCCLCHECK(ncclGroupEnd());
+
+
 
 
     // 同步所有流
@@ -165,12 +158,8 @@ int main(int argc, char* argv[]) {
     printf("ReduceScatter 操作完成\n\n");
 
     // ========================================================================
-    // TODO 6: 验证结果
+    // 验证结果
     // ========================================================================
-    // 计算期望值：
-    // 对于 N 个 GPU，每个 GPU 的数据是 0, 1, 2, ..., N-1
-    // 求和后每个位置的值都是 0+1+2+...+(N-1) = N*(N-1)/2
-
     float expected_sum = (float)(num_gpus * (num_gpus - 1) / 2);
     printf("验证结果（期望每个元素为 %.1f）:\n", expected_sum);
 
@@ -182,7 +171,6 @@ int main(int argc, char* argv[]) {
         CUDACHECK(cudaMemcpy(h_recv, recvbuff[i], recv_count * sizeof(float),
                             cudaMemcpyDeviceToHost));
 
-        // 检查所有接收到的数据
         bool gpu_ok = true;
         for (int j = 0; j < recv_count; j++) {
             if (h_recv[j] != expected_sum) {
@@ -203,28 +191,14 @@ int main(int argc, char* argv[]) {
     }
 
     // ========================================================================
-    // TODO 7: 清理资源
+    // TODO 6: 清理资源
     // ========================================================================
 
-    for (int i = 0; i < num_gpus; i++) {
-        NCCLCHECK(ncclCommDestroy(comms[i]));
-    }
+    // *** 在这里写你的代码 ***
 
-    for (int i = 0; i < num_gpus; i++) {
-        CUDACHECK(cudaSetDevice(i));
-        CUDACHECK(cudaFree(sendbuff[i]));
-        CUDACHECK(cudaFree(recvbuff[i]));
-        CUDACHECK(cudaStreamDestroy(streams[i]));
-    }
 
-    free(comms);
-    free(streams);
-    free(sendbuff);
-    free(recvbuff);
 
-    // ========================================================================
-    // 输出结果
-    // ========================================================================
+
 
     printf("\n");
     printf("=============================================================\n");

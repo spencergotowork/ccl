@@ -17,32 +17,67 @@
 | 练习 3 | ⭐⭐⭐ 进阶 | Send/Recv | 使用点对点通信实现集合操作 |
 | 练习 4 | ⭐⭐⭐⭐ 高级 | 性能测试 | 掌握性能测量和优化技巧 |
 
+## ⚠️ 重要说明
+
+**这些是真正的练习题！**
+
+- ✅ 每个练习文件中有 `TODO` 标记的地方需要**你自己填写代码**
+- ✅ 代码框架已经提供，但核心逻辑需要你实现
+- ✅ 如果遇到困难，可以查看 `HINTS.md` 获取提示
+- ✅ 完整答案在 `solutions/` 目录，但建议先自己尝试
+- ✅ 你需要真正理解 NCCL API 才能完成练习
+
+**不要直接复制答案！自己动手写代码才能真正学会。**
+
 ## 🚀 快速开始
 
-### 1. 编译所有练习
+### 1. 开始第一个练习
 
 ```bash
 cd nccl_exercises
-make all
+
+# 打开练习文件，查找 TODO 标记
+vim exercise1_broadcast.cc
+# 或使用你喜欢的编辑器
+
+# 填写 TODO 部分的代码
 ```
 
-### 2. 运行单个练习
+### 2. 编译和测试
 
 ```bash
-# 练习 1
-./exercise1_broadcast
+# 编译你刚写的代码
+make exercise1
 
-# 练习 2
+# 运行测试
+./exercise1_broadcast
+```
+
+### 3. 如果遇到困难
+
+```bash
+# 查看提示
+cat HINTS.md
+
+# 查看完整答案（最后的办法）
+cat solutions/exercise1_broadcast_solution.cc
+```
+
+### 4. 继续其他练习
+
+```bash
+# 依次完成所有练习
+make exercise2
 ./exercise2_reducescatter
 
-# 练习 3
+make exercise3
 ./exercise3_ring_allgather
 
-# 练习 4
+make exercise4
 ./exercise4_benchmark
 ```
 
-### 3. 运行所有测试
+### 5. 运行所有测试
 
 ```bash
 ./test_all.sh
