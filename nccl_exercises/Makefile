@@ -33,7 +33,8 @@ NVCCFLAGS := -std=c++11 -O2 -g
 EXERCISES := exercise1_broadcast \
              exercise2_reducescatter \
              exercise3_ring_allgather \
-             exercise4_benchmark
+             exercise4_benchmark \
+             exercise5_multiprocess
 
 # ============================================================================
 # 默认目标
@@ -79,6 +80,11 @@ exercise4_benchmark: exercise4_benchmark.cc
 	$(NVCC) $(NVCCFLAGS) $(INCLUDES) -o $@ $< $(LDFLAGS) $(LIBS)
 	@echo "✓ exercise4_benchmark 编译完成"
 
+exercise5_multiprocess: exercise5_multiprocess.cc
+	@echo "编译练习5: 多进程多GPU (PyTorch DDP 模式)..."
+	$(NVCC) $(NVCCFLAGS) $(INCLUDES) -o $@ $< $(LDFLAGS) $(LIBS)
+	@echo "✓ exercise5_multiprocess 编译完成"
+
 # ============================================================================
 # 测试目标
 # ============================================================================
@@ -112,6 +118,11 @@ test4: exercise4_benchmark
 	@echo "测试练习4..."
 	@./exercise4_benchmark
 
+.PHONY: test5
+test5: exercise5_multiprocess
+	@echo "测试练习5（多进程模式）..."
+	@./run_multiprocess.sh
+
 # ============================================================================
 # 清理目标
 # ============================================================================
@@ -136,11 +147,13 @@ help:
 	@echo "  make exercise2    - 编译练习2 (ReduceScatter)"
 	@echo "  make exercise3    - 编译练习3 (环形 AllGather)"
 	@echo "  make exercise4    - 编译练习4 (性能测试)"
+	@echo "  make exercise5    - 编译练习5 (多进程多GPU - PyTorch模式)"
 	@echo "  make test         - 运行所有测试"
 	@echo "  make test1        - 运行练习1测试"
 	@echo "  make test2        - 运行练习2测试"
 	@echo "  make test3        - 运行练习3测试"
 	@echo "  make test4        - 运行练习4测试"
+	@echo "  make test5        - 运行练习5测试（多进程）"
 	@echo "  make clean        - 清理所有编译文件"
 	@echo "  make help         - 显示此帮助信息"
 	@echo ""
